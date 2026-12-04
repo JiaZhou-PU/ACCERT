@@ -2644,10 +2644,15 @@ HTML = r"""<!doctype html>
       $("status").firstChild.textContent = "Running";
       setProcessingStage(stage, message);
       try {
+        const requestPayload = payload();
+        if (typeof window.ACCERT_SUBMIT_WORKFLOW === "function") {
+          window.ACCERT_SUBMIT_WORKFLOW(requestPayload);
+          return;
+        }
         const response = await fetch("/run", {
           method: "POST",
           headers: {"Content-Type": "application/json"},
-          body: JSON.stringify(payload())
+          body: JSON.stringify(requestPayload)
         });
         const data = await response.json();
         if (!response.ok || data.error) throw new Error(data.error || "Run failed");
@@ -2754,6 +2759,16 @@ HTML = r"""<!doctype html>
 </body>
 </html>
 """
+
+
+def render_gui_html() -> str:
+    """Render the canonical browser GUI with repository-backed defaults."""
+    html = HTML.replace("{{IAT_YEAR_DOLLAR}}", str(DEFAULT_IAT_YEAR_DOLLAR))
+    html = html.replace("{{LAND_COST_PER_GUI_UNIT}}", str(LAND_COST_PER_GUI_UNIT))
+    html = html.replace("{{LABOR_HOURS_PER_MILLION}}", str(LABOR_HOURS_PER_MILLION))
+    html = html.replace("{{IAT_FACTOR_DEFAULTS}}", json.dumps(DEFAULT_IAT_FACTORS))
+    html = html.replace("{{NREL_ATB_CASES}}", json.dumps(NREL_ATB_CASES))
+    return html.replace("{{REACTOR_CONFIGS}}", json.dumps(REACTOR_CONFIGS))
 
 
 def _safe_name(value: str) -> str:
@@ -3566,12 +3581,7 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
         if self.path in {"/", "/index.html"}:
-            html = HTML.replace("{{IAT_YEAR_DOLLAR}}", str(DEFAULT_IAT_YEAR_DOLLAR))
-            html = html.replace("{{LAND_COST_PER_GUI_UNIT}}", str(LAND_COST_PER_GUI_UNIT))
-            html = html.replace("{{LABOR_HOURS_PER_MILLION}}", str(LABOR_HOURS_PER_MILLION))
-            html = html.replace("{{IAT_FACTOR_DEFAULTS}}", json.dumps(DEFAULT_IAT_FACTORS))
-            html = html.replace("{{NREL_ATB_CASES}}", json.dumps(NREL_ATB_CASES))
-            html = html.replace("{{REACTOR_CONFIGS}}", json.dumps(REACTOR_CONFIGS))
+            html = render_gui_html()
             self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
             return
         if self.path.startswith("/outputs/"):

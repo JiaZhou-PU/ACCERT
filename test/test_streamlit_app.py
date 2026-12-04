@@ -37,6 +37,23 @@ def test_streamlit_app_helper_keeps_atb_cases_in_iat_only_only():
     assert "nrel_atb_large_advanced" not in large_combined
 
 
+def test_streamlit_component_reuses_the_existing_gui_assets_and_transport():
+    from tutorial.gui.streamlit_component import streamlit_component_assets
+
+    html, css, javascript = streamlit_component_assets()
+
+    assert 'id="workflow"' in html
+    assert 'id="iatPanel"' in html
+    assert 'id="crtPanel"' in html
+    assert 'id="runBtn"' in html
+    assert "--sidebar: #082f4a" in css
+    assert 'fetch("/run"' in javascript
+    assert "ACCERT_SUBMIT_WORKFLOW" in javascript
+    assert "setTriggerValue('run_payload'" in javascript
+    assert "function countryComparisonChart" in javascript
+    assert "function renderCombinedResults" in javascript
+
+
 def test_streamlit_facing_iat_payload_runs_existing_workflow():
     from tutorial.gui.crt_iat_gui import run_workflow
 
