@@ -8,6 +8,7 @@ User's Guide
 
    introduction
    install
+   streamlit
    getting_started
    input_structure
    output_structure

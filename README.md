@@ -42,6 +42,20 @@ browser. Python 3.10 or newer is required; the project has been tested with
 Python 3.12. The Python GUI entry point is the supported startup path on macOS;
 Windows and Linux launchers have not been separately tested.
 
+## Start the Streamlit web demo
+
+The browser-based demonstration uses the same ACCERT, IAT, and CRT Python
+calculation modules:
+
+```bash
+python -m pip install -r requirements.txt
+python -m streamlit run streamlit_app.py
+```
+
+The Streamlit app is intended for local demonstrations and future Streamlit
+Community Cloud deployment. It does not replace the existing desktop-style
+GUI entry point.
+
 ## Basic GUI use
 
 Choose an IAT-only, CRT-only, or connected IAT-then-CRT workflow. Select the
