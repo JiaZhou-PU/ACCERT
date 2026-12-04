@@ -44,17 +44,18 @@ Windows and Linux launchers have not been separately tested.
 
 ## Start the Streamlit web demo
 
-The browser-based demonstration uses the same ACCERT, IAT, and CRT Python
-calculation modules:
+The Streamlit demonstration hosts the same interface and ACCERT, IAT, and CRT
+Python workflows as the local GUI:
 
 ```bash
 python -m pip install -r requirements.txt
 python -m streamlit run streamlit_app.py
 ```
 
-The Streamlit app is intended for local demonstrations and future Streamlit
-Community Cloud deployment. It does not replace the existing desktop-style
-GUI entry point.
+For Streamlit Community Cloud, select the branch containing the web app, set
+the main file path to `streamlit_app.py`, and use the root `requirements.txt`.
+Python 3.12 is the tested version. The app has not been publicly deployed from
+this repository.
 
 ## Basic GUI use
 
