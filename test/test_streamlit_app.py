@@ -1,8 +1,10 @@
 """Behavior-level smoke tests for the Streamlit demonstration app."""
 
 import base64
-import pytest
+import re
 from pathlib import Path
+
+import pytest
 
 pytestmark = pytest.mark.gui
 
@@ -17,6 +19,7 @@ def test_streamlit_app_starts_and_exposes_workflows():
     assert len(components) == 1
     assert components[0].key == "accert_gui"
     assert components[0].proto.component_name == "accert.shared_gui"
+    assert '[data-testid="stVerticalBlock"] { gap: 0; }' in app.markdown[0].value
 
 
 def test_streamlit_component_preserves_all_workflow_options_and_payload_logic():
@@ -58,9 +61,29 @@ def test_streamlit_component_reuses_the_existing_gui_assets_and_transport():
     assert 'fetch("/run"' in javascript
     assert "ACCERT_SUBMIT_WORKFLOW" in javascript
     assert "setTriggerValue('run_payload'" in javascript
+    assert "if (!parentElement.__accertApi)" in javascript
     assert 'crt.dashboard_url.startsWith("data:")' in javascript
     assert "function countryComparisonChart" in javascript
+    assert 'const tip = row.reference_case ? originalTip : fullTip' in javascript
+    assert 'display_foreign_per_kw: isUnitedStates ? 0' in javascript
+    assert 'fill="none" stroke="${color}"' in javascript
+    assert 'const preferredOrder = ["CRT results CSV", "CRT dashboard"]' in javascript
     assert "function renderCombinedResults" in javascript
+
+
+def test_streamlit_component_body_and_behavior_are_the_canonical_gui():
+    from tutorial.gui.crt_iat_gui import render_gui_html
+    from tutorial.gui.streamlit_component import streamlit_component_assets
+
+    canonical = render_gui_html()
+    canonical_body = re.search(r"<body>(.*?)</body>", canonical, flags=re.DOTALL).group(1)
+    canonical_javascript = re.search(r"<script>(.*?)</script>", canonical_body, flags=re.DOTALL).group(1).strip()
+    expected_html = re.sub(r"<script>.*?</script>", "", canonical_body, flags=re.DOTALL).strip()
+
+    html, _css, javascript = streamlit_component_assets()
+
+    assert html == expected_html
+    assert canonical_javascript in javascript
 
 
 def test_component_result_embeds_downloads_without_local_output_routes(tmp_path):

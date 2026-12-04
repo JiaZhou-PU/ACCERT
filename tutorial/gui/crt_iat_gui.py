@@ -1938,7 +1938,16 @@ HTML = r"""<!doctype html>
 
     function links(files) {
       if (!files) return "";
-      return `<div class="links">${Object.entries(files).map(([name, info]) => `<a href="${info.url}" target="_blank">${name}</a>`).join("")}</div>`;
+      const preferredOrder = ["CRT results CSV", "CRT dashboard"];
+      const entries = Object.entries(files).sort(([left], [right]) => {
+        const leftRank = preferredOrder.indexOf(left);
+        const rightRank = preferredOrder.indexOf(right);
+        if (leftRank < 0 && rightRank < 0) return 0;
+        if (leftRank < 0) return -1;
+        if (rightRank < 0) return 1;
+        return leftRank - rightRank;
+      });
+      return `<div class="links">${entries.map(([name, info]) => `<a href="${info.url}" target="_blank">${name}</a>`).join("")}</div>`;
     }
 
     function fileLink(label, info) {

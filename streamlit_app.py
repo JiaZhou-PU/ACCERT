@@ -112,6 +112,7 @@ def main() -> None:
         <style>
           [data-testid="stHeader"], [data-testid="stSidebar"] { display: none; }
           [data-testid="stMainBlockContainer"] { max-width: none; padding: 0; }
+          [data-testid="stVerticalBlock"] { gap: 0; }
           .stApp { background: #edf2f8; }
         </style>
         """,
