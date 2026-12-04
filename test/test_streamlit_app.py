@@ -1,5 +1,6 @@
 """Behavior-level smoke tests for the Streamlit demonstration app."""
 
+import base64
 import pytest
 from pathlib import Path
 
@@ -12,29 +13,33 @@ def test_streamlit_app_starts_and_exposes_workflows():
     app = AppTest.from_file(Path(__file__).parents[1] / "streamlit_app.py", default_timeout=60).run()
 
     assert not app.exception
-    assert app.title[0].value == "ACCERT Cost Explorer"
-    assert app.sidebar.radio[0].options == ["IAT Only", "CRT Only", "Combined IAT + CRT"]
+    components = app.get("bidi_component")
+    assert len(components) == 1
+    assert components[0].key == "accert_gui"
+    assert components[0].proto.component_name == "accert.shared_gui"
 
 
-def test_streamlit_app_switches_workflow_without_running_calculation():
-    from streamlit.testing.v1 import AppTest
+def test_streamlit_component_preserves_all_workflow_options_and_payload_logic():
+    from tutorial.gui.streamlit_component import streamlit_component_assets
 
-    app = AppTest.from_file(Path(__file__).parents[1] / "streamlit_app.py", default_timeout=60).run()
-    app.sidebar.radio[0].set_value("crt_only").run()
+    html, _css, javascript = streamlit_component_assets()
 
-    assert not app.exception
-    assert app.header[0].value == "CRT Only"
-    assert not app.success
+    assert '<option value="iat_only">IAT only</option>' in html
+    assert '<option value="crt_only">CRT only</option>' in html
+    assert '<option value="iat_crt" selected>IAT then CRT</option>' in html
+    assert "function payload()" in javascript
+    assert 'workflow: $("workflow").value' in javascript
+    assert '$("workflow").addEventListener("change", updatePanels)' in javascript
 
 
-def test_streamlit_app_helper_keeps_atb_cases_in_iat_only_only():
-    from streamlit_app import _iat_baseline_options
+def test_streamlit_component_keeps_atb_cases_in_iat_only_only():
+    from tutorial.gui.streamlit_component import streamlit_component_assets
 
-    large_iat = [key for key, _ in _iat_baseline_options("Large Reactor", "iat_only")]
-    large_combined = [key for key, _ in _iat_baseline_options("Large Reactor", "iat_crt")]
+    html, _css, javascript = streamlit_component_assets()
 
-    assert "nrel_atb_large_advanced" in large_iat
-    assert "nrel_atb_large_advanced" not in large_combined
+    assert 'value="nrel_atb_large_advanced"' in html
+    assert 'value="nrel_atb_smr_conservative"' in html
+    assert 'const atbAllowed = $("workflow").value === "iat_only"' in javascript
 
 
 def test_streamlit_component_reuses_the_existing_gui_assets_and_transport():
@@ -47,11 +52,70 @@ def test_streamlit_component_reuses_the_existing_gui_assets_and_transport():
     assert 'id="crtPanel"' in html
     assert 'id="runBtn"' in html
     assert "--sidebar: #082f4a" in css
+    assert ":root" not in css
+    assert "body {" not in css
+    assert css.count(":host {") >= 2
     assert 'fetch("/run"' in javascript
     assert "ACCERT_SUBMIT_WORKFLOW" in javascript
     assert "setTriggerValue('run_payload'" in javascript
+    assert 'crt.dashboard_url.startsWith("data:")' in javascript
     assert "function countryComparisonChart" in javascript
     assert "function renderCombinedResults" in javascript
+
+
+def test_component_result_embeds_downloads_without_local_output_routes(tmp_path):
+    from streamlit_app import component_result_data
+
+    csv_path = tmp_path / "result.csv"
+    png_path = tmp_path / "dashboard.png"
+    csv_path.write_text("country,cost\nUnited States,5250\n", encoding="utf-8")
+    png_path.write_bytes(b"fake-png")
+    result = {
+        "files": {
+            "IAT CSV": {"path": str(csv_path), "url": "/outputs/result.csv"},
+            "CRT dashboard": {"path": str(png_path), "url": "/outputs/dashboard.png"},
+        },
+        "crt": {"dashboard_url": "/outputs/dashboard.png"},
+    }
+
+    prepared = component_result_data(result)
+
+    csv_url = prepared["files"]["IAT CSV"]["url"]
+    assert csv_url.startswith("data:text/csv;base64,")
+    assert base64.b64decode(csv_url.split(",", 1)[1]) == csv_path.read_bytes()
+    assert prepared["crt"]["dashboard_url"].startswith("data:image/png;base64,")
+    assert result["files"]["IAT CSV"]["url"] == "/outputs/result.csv"
+
+
+def test_component_payload_runs_once_for_identical_submissions():
+    from streamlit_app import process_component_payload
+
+    calls = []
+    payload = {"workflow": "iat_only", "output_name": "repeatable"}
+    state = {}
+
+    def runner(request):
+        calls.append(request)
+        return {"workflow": request["workflow"], "files": {}}
+
+    assert process_component_payload(payload, state, runner=runner) is True
+    assert process_component_payload(payload, state, runner=runner) is False
+    assert calls == [payload]
+    assert state["component_result"]["workflow"] == "iat_only"
+    assert state["component_error"] is None
+
+
+def test_component_payload_returns_calculation_errors_to_the_frontend():
+    from streamlit_app import process_component_payload
+
+    state = {}
+
+    def runner(_request):
+        raise ValueError("Invalid electric output")
+
+    assert process_component_payload({"workflow": "iat_only"}, state, runner=runner) is True
+    assert state["component_result"] is None
+    assert state["component_error"] == "Invalid electric output"
 
 
 def test_streamlit_facing_iat_payload_runs_existing_workflow():

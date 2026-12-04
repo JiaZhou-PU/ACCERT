@@ -2568,7 +2568,9 @@ HTML = r"""<!doctype html>
       </div></div>`;
       html += `<div id="tab-dashboard" class="tab-panel">`;
       if (crt.dashboard_url) {
-        const dashUrl = `${crt.dashboard_url}?t=${Date.now()}`;
+        const dashUrl = crt.dashboard_url.startsWith("data:")
+          ? crt.dashboard_url
+          : `${crt.dashboard_url}?t=${Date.now()}`;
         html += `<div class="download-bar"><span>Dashboard image${crt.show_levers ? " with lever table" : " without lever table"}</span><a href="${dashUrl}" target="_blank">Download PNG</a></div><img class="dashboard" src="${dashUrl}" alt="CRT dashboard">`;
       }
       html += `</div><div id="tab-results" class="tab-panel">${fileLink("Download CRT results CSV", data.files && data.files["CRT results CSV"])}${table(crt.plants, crtResultsColumns())}</div></section>`;
