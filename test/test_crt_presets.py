@@ -1,3 +1,5 @@
+import math
+
 import pytest
 
 from crt import run_one_scenario
@@ -232,3 +234,34 @@ def test_report_presets_run_through_the_existing_crt_model(preset_id):
     assert result["OCC_2"] != pytest.approx(scalar_result["OCC_2"])
     assert result["OCC_1"] != pytest.approx(changed_basis["OCC_1"])
     assert result["occNOAKUnit"] == pytest.approx(result["OCC_3"])
+
+
+def test_us_report_preset_endpoints_are_reproducible_and_ordered():
+    preset_ids = (
+        "us_fast_learning",
+        "us_medium_transferability",
+        "us_low_transferability",
+    )
+    endpoints = {}
+    for preset_id in preset_ids:
+        preset = get_preset(preset_id)
+        result = run_one_scenario(
+            _config(),
+            _levers(**preset.scalar_levers, preset_id=preset_id),
+        )
+        endpoints[preset_id] = result["occNOAKUnit"]
+
+    assert all(math.isfinite(value) and value > 0 for value in endpoints.values())
+    assert endpoints["us_fast_learning"] < endpoints["us_medium_transferability"]
+    assert endpoints["us_medium_transferability"] < endpoints["us_low_transferability"]
+    assert endpoints["us_fast_learning"] == pytest.approx(4_448, rel=0.05)
+    assert endpoints["us_medium_transferability"] == pytest.approx(5_300, rel=0.05)
+
+    repeated = run_one_scenario(
+        _config(),
+        _levers(
+            **get_preset("us_medium_transferability").scalar_levers,
+            preset_id="us_medium_transferability",
+        ),
+    )
+    assert repeated["occNOAKUnit"] == pytest.approx(endpoints["us_medium_transferability"])

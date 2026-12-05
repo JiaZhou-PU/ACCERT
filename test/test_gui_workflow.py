@@ -8,6 +8,7 @@ pytestmark = [pytest.mark.workflow, pytest.mark.gui]
 
 from tutorial.gui import crt_iat_gui
 from tutorial.gui.scenario_cache import ScenarioCache
+from crt.presets import get_preset
 
 
 def _gui_payload(csv_content: str) -> dict:
@@ -897,6 +898,29 @@ def test_gui_backend_forwards_trusted_preset_identity_to_crt():
 
     assert levers["preset_id"] == "us_fast_learning"
     assert "preset_modified" not in levers
+
+
+def test_connected_ap1000_china_preset_reproduces_report_scale(monkeypatch, tmp_path):
+    payload = _gui_payload("")
+    payload["iat"].update(
+        {
+            "countries": ["China"],
+            "baseline_case": "AP1000",
+            "baseline_reactor_type": "AP1000",
+            "input_csv": "src/crt/data/AP1000_baseline.csv",
+        }
+    )
+    payload["levers"] = {
+        **payload["levers"],
+        **get_preset("china_benchmark").scalar_levers,
+        "preset_id": "china_benchmark",
+        "preset_modified": False,
+    }
+    monkeypatch.setattr(crt_iat_gui, "OUTPUT_DIR", tmp_path)
+
+    result = crt_iat_gui.run_workflow(payload)
+
+    assert result["crt"]["occ_noak"] == pytest.approx(3_000, rel=0.05)
 
 
 def test_phase_2_followup_combined_results_include_iAT_numerical_table():
