@@ -1,5 +1,7 @@
 import pytest
 
+from crt import run_one_scenario
+from crt.api import effective_unit_levers, normalize_levers
 from crt.presets import CRT_PRESETS, get_preset, materialize_unit_profile, public_preset_metadata
 
 
@@ -148,3 +150,85 @@ def test_scalar_edits_overlay_only_the_related_profile_values():
     assert [unit.standardization for unit in changed] == [None, 0.85, 0.85, 0.85, 0.85, 0.85, 0.85]
     assert changed[0].modularity is True
     assert [unit.modularity for unit in changed[1:]] == [unit.modularity for unit in original[1:]]
+
+
+def _levers(**overrides):
+    values = {
+        "num_orders": 7,
+        "num_NOAK": 3,
+        "itc_percent": 0,
+        "n_itc": 0,
+        "interest_percent": 0,
+        "design_completion_percent": 70,
+        "design_maturity": 1,
+        "proc_exp": 0.5,
+        "N_proc": 3,
+        "ce_exp": 0.5,
+        "N_cons": 5,
+        "ae_exp": 0.5,
+        "N_AE": 4,
+        "standardization_percent": 80,
+        "modularity_code": 0,
+        "bop_grade_code": 0,
+        "rb_grade_code": 0,
+    }
+    values.update(overrides)
+    return values
+
+
+def _config(**overrides):
+    values = {
+        "reactor_type": "AP1000",
+        "f_22": 250_000_000,
+        "f_2321": 150_000_000,
+        "land_cost_per_acre_0": 22_000,
+        "construction_duration_0": 76,
+        "startup_0": 28,
+        "staggering_ratio": 0.75,
+    }
+    values.update(overrides)
+    return values
+
+
+def test_normalization_resolves_report_profiles_but_preserves_scalar_progression():
+    preset = normalize_levers(
+        _levers(**get_preset("china_benchmark").scalar_levers, preset_id="china_benchmark")
+    )
+    china_unit_2 = effective_unit_levers(preset, 2)
+    assert china_unit_2["design_completion"] == pytest.approx(0.95)
+    assert china_unit_2["design_maturity"] == 1
+    assert china_unit_2["proc_exp"] == pytest.approx(1.5)
+    assert china_unit_2["standardization"] == pytest.approx(0.8)
+    assert china_unit_2["transfer_efficiency"] == pytest.approx(0.8)
+    assert china_unit_2["modularity"] == "modularized"
+
+    scalar = normalize_levers(_levers(num_orders=3, num_NOAK=3))
+    scalar_unit_1 = effective_unit_levers(scalar, 1)
+    scalar_unit_3 = effective_unit_levers(scalar, 3)
+    assert scalar_unit_1["design_completion"] == pytest.approx(0.7)
+    assert scalar_unit_1["design_maturity"] == 1
+    assert scalar_unit_3["design_completion"] == pytest.approx(1)
+    assert scalar_unit_3["design_maturity"] == 2
+    assert scalar_unit_3["proc_exp"] == pytest.approx(min(0.5 + (2 / 3) * 2, 2))
+    assert scalar_unit_3["standardization"] == pytest.approx(0.8)
+    assert scalar_unit_3["transfer_efficiency"] is None
+    assert scalar_unit_3["modularity"] == "modularized"
+
+
+@pytest.mark.parametrize("preset_id", ["china_benchmark", "us_fast_learning"])
+def test_report_presets_run_through_the_existing_crt_model(preset_id):
+    preset_levers = _levers(**get_preset(preset_id).scalar_levers, preset_id=preset_id)
+    result = run_one_scenario(_config(), preset_levers)
+    scalar_result = run_one_scenario(
+        _config(),
+        _levers(**get_preset(preset_id).scalar_levers),
+    )
+    changed_basis = run_one_scenario(
+        _config(land_cost_per_acre_0=44_000),
+        preset_levers,
+    )
+
+    assert all(result[f"OCC_{unit}"] > 0 for unit in range(1, 8))
+    assert result["OCC_2"] != pytest.approx(scalar_result["OCC_2"])
+    assert result["OCC_1"] != pytest.approx(changed_basis["OCC_1"])
+    assert result["occNOAKUnit"] == pytest.approx(result["OCC_3"])

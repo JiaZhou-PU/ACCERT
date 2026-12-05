@@ -102,6 +102,27 @@ def test_normalize_levers_converts_external_inputs_to_model_values():
     assert normalized["RB_grade_0"] == "nuclear"
 
 
+def test_ap1000_scalar_crt_results_remain_backward_compatible():
+    result = run_one_scenario(
+        _config(),
+        _levers(
+            num_orders=3,
+            num_NOAK=3,
+            itc_percent=0,
+            n_itc=0,
+            modularity_code=0,
+            bop_grade_code=0,
+        ),
+    )
+
+    assert result["OCC_1"] == pytest.approx(15102.8104427538)
+    assert result["OCC_3"] == pytest.approx(5801.1214406551835)
+    assert result["duration_1"] == pytest.approx(91.00440794728435)
+    assert result["duration_3"] == pytest.approx(36.41554322771519)
+    assert result["avg_OCC"] == pytest.approx(9423.243356294393)
+    assert result["occNOAKUnit"] == pytest.approx(5801.1214406551835)
+
+
 def test_zero_itc_is_preserved_and_does_not_create_itc_outputs():
     result = run_one_scenario(_config(), _levers(itc_percent=0, n_itc=0))
 

@@ -124,9 +124,13 @@ def act_cons_duration_plus_delay(
     Design_Maturity_0,
     proc_exp_0,
     N_proc,
-    cons_duration_no_delay: float
+    cons_duration_no_delay: float,
+    values_are_unit_specific: bool = False,
 ):
-    if n_th == 1:
+    if values_are_unit_specific:
+        Design_Maturity = Design_Maturity_0
+        proc_exp = proc_exp_0
+    elif n_th == 1:
         Design_Maturity = Design_Maturity_0
         proc_exp = proc_exp_0
     else:
@@ -170,13 +174,19 @@ def duration_learning_effect(reactor_type: str,
                              n_th: int, 
                              standardization_0: float, 
                              actual_construction_duration_plus_delay: float,
-                             n_of_NOAK: int):
+                             n_of_NOAK: int,
+                             transfer_efficiency: float | None = None):
     if reactor_type in ["HTGR", "SFR"]:
         standardization = min(0.7, standardization_0) if n_th == 1 else standardization_0
     elif reactor_type == "AP1000":
         # for AP1000, we assume the learning effect on duration is related to 
         # standardization and cross site transfer efficiencies
-        standardization = min(0.7, standardization_0) if n_th == 1 else standardization_0* standardization_0  
+        if n_th == 1:
+            standardization = min(0.7, standardization_0)
+        elif transfer_efficiency is None:
+            standardization = standardization_0 * standardization_0
+        else:
+            standardization = standardization_0 * transfer_efficiency
     if reactor_type == "HTGR":
         fitted_LR_duration = 0.103719051 * standardization / 0.7
     elif reactor_type == "SFR":

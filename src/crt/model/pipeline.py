@@ -2,6 +2,7 @@ from .direct_cost import update_direct_cost
 from .learning import learning_effect, act_cons_duration_plus_delay, duration_learning_effect
 from .indirect_cost import update_indirect_cost
 from .finance import tax_update, insurance_cost_update, decomission_cost_update, update_interest_cost, update_itc
+from ..presets import effective_unit_levers
 import numpy as np
 
 def calculate_final_result(config: dict, inp: dict, store, n_th: int, trace=None):
@@ -10,6 +11,7 @@ def calculate_final_result(config: dict, inp: dict, store, n_th: int, trace=None
     Returns: (final_df, levelized_net_OCC, levelized_NCI, final_construction_duration_scalar)
     """
     base0, power = store.get_baseline(config["reactor_type"])
+    unit_levers = effective_unit_levers(inp, n_th)
     # direct updates (returns df + duration without supply chain delay)
     direct_df, dur_no_delay = update_direct_cost(
         store=store,
@@ -29,34 +31,38 @@ def calculate_final_result(config: dict, inp: dict, store, n_th: int, trace=None
         mod_0=inp["mod_0"],
         construction_duration_0=config.get("construction_duration_0"),
         trace=trace,
+        unit_levers=unit_levers,
     )
     # duration: add delay + learning
     dur_plus_delay = act_cons_duration_plus_delay(
         reactor_type=config["reactor_type"],
         n_th=n_th,
-        Design_Maturity_0=inp["Design_Maturity_0"],
-        proc_exp_0=inp["proc_exp_0"],
+        Design_Maturity_0=unit_levers["design_maturity"],
+        proc_exp_0=unit_levers["proc_exp"],
         N_proc=inp["N_proc"],
         cons_duration_no_delay=dur_no_delay,
+        values_are_unit_specific=True,
     )
     if trace is not None:
         trace["supply_chain_delay_months"] = float(dur_plus_delay) - float(dur_no_delay)
     final_dur = duration_learning_effect(reactor_type=config["reactor_type"], 
                                         n_th=n_th, 
-                                        standardization_0=inp["standardization_0"], 
+                                        standardization_0=unit_levers["standardization"],
                                         actual_construction_duration_plus_delay=dur_plus_delay,
-                                        n_of_NOAK=inp["num_orders"])
+                                        n_of_NOAK=inp["num_orders"],
+                                        transfer_efficiency=unit_levers["transfer_efficiency"])
     no_supply_final_dur = duration_learning_effect(reactor_type=config["reactor_type"], 
                                         n_th=n_th, 
-                                        standardization_0=inp["standardization_0"], 
+                                        standardization_0=unit_levers["standardization"],
                                         actual_construction_duration_plus_delay=dur_no_delay,
-                                        n_of_NOAK=inp["num_orders"])
+                                        n_of_NOAK=inp["num_orders"],
+                                        transfer_efficiency=unit_levers["transfer_efficiency"])
     if trace is not None:
         trace["duration_learning_months"] = float(final_dur) - float(dur_plus_delay)
     
     # learning on direct costs
     direct_plus_learning = learning_effect(direct_df, n_th, 
-                                           inp["standardization_0"], 
+                                           unit_levers["standardization"],
                                            power, 
                                            config["reactor_type"],
                                            inp["num_orders"],
@@ -64,7 +70,7 @@ def calculate_final_result(config: dict, inp: dict, store, n_th: int, trace=None
                                            )
     
     # indirect costs
-    with_indirect = update_indirect_cost(n_th, inp["standardization_0"], direct_plus_learning, final_dur, power, reactor_type=config["reactor_type"])
+    with_indirect = update_indirect_cost(n_th, unit_levers["standardization"], direct_plus_learning, final_dur, power, reactor_type=config["reactor_type"])
 
     # Supplementary costs: tax, insurance, decommissioning
     with_tax = tax_update(with_indirect, power)
@@ -73,7 +79,7 @@ def calculate_final_result(config: dict, inp: dict, store, n_th: int, trace=None
     if trace is not None:
         no_supply_indirect = update_indirect_cost(
             n_th,
-            inp["standardization_0"],
+            unit_levers["standardization"],
             direct_plus_learning,
             no_supply_final_dur,
             power,

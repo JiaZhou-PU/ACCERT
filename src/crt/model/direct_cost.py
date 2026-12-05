@@ -234,9 +234,14 @@ def add_reworking_productivity(
     prev_cons_duration: float,
     baseline_lab_hours,
     ref_duration: float | None = None,
-    trace=None
+    trace=None,
+    values_are_unit_specific: bool = False,
 ):
-    if n_th == 1:
+    if values_are_unit_specific:
+        design_completion = design_completion_0
+        ae_exp = ae_exp_0
+        ce_exp = ce_exp_0
+    elif n_th == 1:
         design_completion = design_completion_0
         ae_exp = ae_exp_0
         ce_exp = ce_exp_0
@@ -297,7 +302,8 @@ def update_direct_cost(
     N_cons: float,
     mod_0: str,
     construction_duration_0: float | None = None,
-    trace=None
+    trace=None,
+    unit_levers: dict | None = None,
 ):
     reactor_df, power = store.get_baseline(reactor_type)
     db, baseline_lab_hours = add_factory_cost(reactor_df, power, f_22, f_2321, num_orders, reactor_type)   
@@ -311,11 +317,18 @@ def update_direct_cost(
     db = add_non_safety_related_rb(db, RB_grade_0, power, trace=trace)
     ref_duration = _grade_ref_duration(reactor_type, construction_duration_0)
     prev_dur = update_cons_duration(before_grades, db, ref_duration)
-    db, prev_dur = add_modular_civil_construction(db, power, reactor_type, n_th, mod_0, prev_dur, trace=trace)
+    unit_modularity = unit_levers["modularity"] if unit_levers is not None else mod_0
+    db, prev_dur = add_modular_civil_construction(
+        db, power, reactor_type, n_th, unit_modularity, prev_dur, trace=trace
+    )
     db = add_bulk_ordering(db, num_orders, f_22, f_2321, power, reactor_type, trace=trace)
+    unit_design = unit_levers["design_completion"] if unit_levers is not None else design_completion_0
+    unit_ae = unit_levers["ae_exp"] if unit_levers is not None else ae_exp_0
+    unit_ce = unit_levers["ce_exp"] if unit_levers is not None else ce_exp_0
     db, dur_no_delay = add_reworking_productivity(
         db, reactor_type, n_th,
-        design_completion_0, ae_exp_0, N_AE, ce_exp_0, N_cons,
-        power, prev_dur, baseline_lab_hours, ref_duration=ref_duration, trace=trace
+        unit_design, unit_ae, N_AE, unit_ce, N_cons,
+        power, prev_dur, baseline_lab_hours, ref_duration=ref_duration, trace=trace,
+        values_are_unit_specific=unit_levers is not None,
     )
     return db, dur_no_delay

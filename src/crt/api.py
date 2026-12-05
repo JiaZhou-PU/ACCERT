@@ -17,6 +17,7 @@ from .sampling.postprocess import apply_itc_rounding
 from .model.avg_runner import run_avg_all_units
 from .model.pipeline import calculate_final_result
 from .model.schedule import effective_staggering_ratio
+from .presets import effective_unit_levers, materialize_unit_profile
 from .utils.serialize import write_csv_row, stream_pickle_dump
 
 
@@ -39,7 +40,7 @@ def normalize_levers(levers: dict) -> dict:
             return one_label
         return x
 
-    return {
+    normalized = {
         "num_orders": num_orders,
         "ITC_0": float(levers["itc_percent"]) / 100.0,
         "n_ITC": n_itc,
@@ -58,6 +59,13 @@ def normalize_levers(levers: dict) -> dict:
         "RB_grade_0": label01(levers["rb_grade_code"], "nuclear", "non_nuclear"),
         "num_NOAK": num_noak,
     }
+    preset_id = levers.get("preset_id")
+    if preset_id is not None:
+        normalized["preset_id"] = str(preset_id)
+        normalized["_unit_profile"] = materialize_unit_profile(
+            str(preset_id), num_orders, levers
+        )
+    return normalized
 
 
 def run_one_scenario(config: dict, levers: dict) -> dict:

@@ -269,3 +269,49 @@ def materialize_unit_profile(
     if _changed(submitted, defaults, "modularity_code"):
         profile[0] = replace(profile[0], modularity=bool(int(submitted["modularity_code"])))
     return tuple(profile)
+
+
+def effective_unit_levers(inp: Mapping[str, object], n_th: int) -> dict[str, object]:
+    """Return the effective lever values used for one plant in the orderbook."""
+    if n_th < 1 or n_th > int(inp["num_orders"]):
+        raise ValueError("n_th must be between 1 and num_orders")
+    profile = inp.get("_unit_profile") or ()
+    if profile:
+        unit = profile[n_th - 1]
+        standardization = unit.standardization
+        if standardization is None:
+            standardization = (
+                min(0.7, float(inp["standardization_0"]))
+                if n_th == 1
+                else float(inp["standardization_0"])
+            )
+        return {
+            "design_completion": unit.design_completion,
+            "design_maturity": unit.design_maturity,
+            "proc_exp": unit.proc_exp,
+            "ae_exp": unit.ae_exp,
+            "ce_exp": unit.ce_exp,
+            "standardization": standardization,
+            "transfer_efficiency": unit.transfer_efficiency,
+            "modularity": "modularized" if unit.modularity else "stick_built",
+            "profile_applied": True,
+        }
+
+    proc_exp = float(inp["proc_exp_0"])
+    ae_exp = float(inp["ae_exp_0"])
+    ce_exp = float(inp["ce_exp_0"])
+    if n_th > 1:
+        proc_exp = min(proc_exp + (2 / float(inp["N_proc"])) * (n_th - 1), 2)
+        ae_exp = min(ae_exp + (2 / float(inp["N_AE"])) * (n_th - 1), 2)
+        ce_exp = min(ce_exp + (2 / float(inp["N_cons"])) * (n_th - 1), 2)
+    return {
+        "design_completion": float(inp["design_completion_0"]) if n_th == 1 else 1.0,
+        "design_maturity": inp["Design_Maturity_0"] if n_th == 1 else 2,
+        "proc_exp": proc_exp,
+        "ae_exp": ae_exp,
+        "ce_exp": ce_exp,
+        "standardization": float(inp["standardization_0"]),
+        "transfer_efficiency": None,
+        "modularity": inp["mod_0"] if n_th == 1 else "modularized",
+        "profile_applied": False,
+    }
