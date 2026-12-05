@@ -824,6 +824,81 @@ def test_phase_2_followup_removes_starting_preset_and_keeps_workflows():
     assert "reactorConfigs" in crt_iat_gui.HTML
 
 
+def test_crt_lever_preset_selector_preserves_existing_controls_and_payload():
+    rendered = crt_iat_gui.render_gui_html()
+
+    assert rendered.index('id="leverPreset"') < rendered.index('id="leverPanel"')
+    assert 'id="leverPresetStatus"' in rendered
+    for label in (
+        "Default Levers",
+        "China Benchmark",
+        "U.S. Fast Learning",
+        "U.S. Medium Transferability",
+        "U.S. Low Transferability",
+        "Custom",
+    ):
+        assert f">{label}<" in rendered
+    for field_id in (
+        "numOrders",
+        "numNoak",
+        "itcPercent",
+        "nItc",
+        "interest",
+        "designCompletion",
+        "designMaturity",
+        "procExp",
+        "nProc",
+        "ceExp",
+        "nCons",
+        "aeExp",
+        "nAe",
+        "standardization",
+        "modularity",
+        "bopGrade",
+        "rbGrade",
+    ):
+        assert f'id="{field_id}"' in rendered
+    assert 'preset_id: activeLeverPresetId()' in rendered
+    assert 'preset_modified: _leverPresetModified' in rendered
+
+
+def test_crt_lever_preset_state_replaces_values_and_tracks_manual_edits():
+    rendered = crt_iat_gui.render_gui_html()
+
+    assert 'function applyLeverPreset(presetId, source = "manual")' in rendered
+    assert 'Object.entries(preset.scalar_levers || {}).forEach' in rendered
+    assert 'function markLeverPresetModified()' in rendered
+    assert 'Custom (from ${preset.name})' in rendered
+    assert 'function activeLeverPresetId()' in rendered
+    assert 'return _leverPresetModified ? _leverPresetOrigin : _activeLeverPreset;' in rendered
+    assert '$("leverPreset").value = "custom"' in rendered
+    assert 'applyLeverPreset("custom")' in rendered
+    assert 'preset_modified: _leverPresetModified' in rendered
+
+
+def test_china_preset_auto_initializes_only_for_connected_ap1000_context():
+    rendered = crt_iat_gui.render_gui_html()
+
+    assert 'function automaticLeverPresetContext()' in rendered
+    assert 'workflow !== "iat_crt"' in rendered
+    assert 'selectedBaselineModel() !== "AP1000"' in rendered
+    assert '$("countrySingle").value !== "China"' in rendered
+    assert 'applyLeverPreset("china_benchmark", "automatic")' in rendered
+    assert 'if (context === _lastAutomaticLeverPresetContext) return;' in rendered
+    assert 'if (!context && _leverPresetSource === "automatic") applyLeverPreset("default", "automatic")' in rendered
+    assert 'syncAutomaticLeverPreset();' in rendered
+
+
+def test_gui_backend_forwards_trusted_preset_identity_to_crt():
+    payload = _gui_payload("")
+    payload["levers"].update({"preset_id": "us_fast_learning", "preset_modified": True})
+
+    levers = crt_iat_gui._levers(payload)
+
+    assert levers["preset_id"] == "us_fast_learning"
+    assert "preset_modified" not in levers
+
+
 def test_phase_2_followup_combined_results_include_iAT_numerical_table():
     assert 'function renderCombinedResults(data)' in crt_iat_gui.HTML
     assert 'class="chart-panel iat-combined-table"' in crt_iat_gui.HTML

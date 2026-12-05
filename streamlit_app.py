@@ -45,6 +45,7 @@ from tutorial.gui.crt_iat_gui import (
     REACTOR_CONFIGS,
     run_workflow,
 )
+from crt.presets import CRT_PRESETS
 from tutorial.gui.streamlit_component import streamlit_component_assets
 
 MAX_UPLOAD_BYTES = 5_000_000
@@ -95,6 +96,7 @@ _LEVER_FIELDS = {
     "design_completion_percent", "design_maturity", "proc_exp", "N_proc",
     "ce_exp", "N_cons", "ae_exp", "N_AE", "standardization_percent",
     "modularity_code", "bop_grade_code", "rb_grade_code",
+    "preset_id", "preset_modified",
 }
 
 
@@ -325,6 +327,15 @@ def sanitize_streamlit_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
         ("rb_grade_code", "Reactor-building grade code"),
     ):
         levers[key] = _bounded_integer(levers.get(key), label, 0, 1)
+
+    if "preset_id" in levers:
+        preset_id = levers["preset_id"]
+        if not isinstance(preset_id, str) or preset_id not in CRT_PRESETS:
+            raise StreamlitInputError("Unsupported CRT lever preset.")
+        if not isinstance(levers.get("preset_modified"), bool):
+            raise StreamlitInputError("CRT preset modified state must be true or false.")
+    elif "preset_modified" in levers:
+        raise StreamlitInputError("CRT preset modified state requires a preset ID.")
 
     sanitized = {
         "workflow": workflow,

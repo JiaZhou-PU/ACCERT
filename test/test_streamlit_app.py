@@ -95,6 +95,19 @@ def test_streamlit_component_preserves_all_workflow_options_and_payload_logic():
     assert '$("workflow").addEventListener("change", updatePanels)' in javascript
 
 
+def test_streamlit_component_exposes_shared_crt_preset_state_without_resetting_on_render():
+    from tutorial.gui.streamlit_component import streamlit_component_assets
+
+    html, _css, javascript = streamlit_component_assets()
+
+    assert 'id="leverPreset"' in html
+    assert 'id="leverPresetStatus"' in html
+    assert 'function applyLeverPreset(presetId, source = "manual")' in javascript
+    assert 'function markLeverPresetModified()' in javascript
+    assert 'if (!parentElement.__accertApi)' in javascript
+    assert 'parentElement.__accertApi = { render, $, esc, setProcessingStage, setWorkflowStep };' in javascript
+
+
 def test_streamlit_component_keeps_atb_cases_in_iat_only_only():
     from tutorial.gui.streamlit_component import streamlit_component_assets
 
@@ -195,6 +208,58 @@ def test_streamlit_payload_rejects_private_fields_and_forged_paths():
     )
     with pytest.raises(ValueError, match="does not match the selected built-in baseline"):
         sanitize_streamlit_payload(forged_path)
+
+
+@pytest.mark.parametrize(
+    "preset_id",
+    [
+        "default",
+        "china_benchmark",
+        "us_fast_learning",
+        "us_medium_transferability",
+        "us_low_transferability",
+        "custom",
+    ],
+)
+def test_streamlit_payload_accepts_only_trusted_crt_preset_ids(preset_id):
+    from streamlit_app import sanitize_streamlit_payload
+
+    payload = _browser_payload()
+    payload["levers"].update({"preset_id": preset_id, "preset_modified": preset_id != "default"})
+
+    sanitized = sanitize_streamlit_payload(payload)
+
+    assert sanitized["levers"]["preset_id"] == preset_id
+    assert sanitized["levers"]["preset_modified"] is (preset_id != "default")
+
+
+def test_streamlit_payload_rejects_unknown_or_private_crt_preset_state():
+    from streamlit_app import sanitize_streamlit_payload
+
+    unknown = _browser_payload()
+    unknown["levers"].update({"preset_id": "forged", "preset_modified": False})
+    with pytest.raises(ValueError, match="Unsupported CRT lever preset"):
+        sanitize_streamlit_payload(unknown)
+
+    non_boolean = _browser_payload()
+    non_boolean["levers"].update({"preset_id": "default", "preset_modified": "false"})
+    with pytest.raises(ValueError, match="preset modified state must be true or false"):
+        sanitize_streamlit_payload(non_boolean)
+
+    private_profile = _browser_payload()
+    private_profile["levers"]["unit_profile"] = [{"design_completion": 1}]
+    with pytest.raises(ValueError, match="Unsupported LEVERS field"):
+        sanitize_streamlit_payload(private_profile)
+
+
+def test_streamlit_payload_keeps_legacy_requests_without_preset_metadata_valid():
+    from streamlit_app import sanitize_streamlit_payload
+
+    payload = _browser_payload()
+    sanitized = sanitize_streamlit_payload(payload)
+
+    assert "preset_id" not in sanitized["levers"]
+    assert "preset_modified" not in sanitized["levers"]
 
 
 def test_streamlit_payload_derives_packaged_baseline_server_side():

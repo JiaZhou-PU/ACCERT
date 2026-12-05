@@ -45,6 +45,7 @@ from crt import (
     waterfall_to_dataframe,
 )
 from crt.io.excel_inputs import InputStore
+from crt.presets import public_preset_metadata
 from crt.reactor_config import (
     REACTOR_CONFIGS,
     compatible_crt_types,
@@ -329,6 +330,24 @@ HTML = r"""<!doctype html>
       min-height: 34px;
       margin: 0 0 5px;
       align-items: flex-end;
+    }
+    .lever-preset-control {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+      gap: 12px;
+      padding: 11px 12px;
+      border-top: 1px solid rgba(207,239,248,0.18);
+      background: rgba(255,255,255,0.05);
+    }
+    .lever-preset-control label { margin-top: 0; }
+    .lever-preset-status {
+      align-self: end;
+      min-height: 38px;
+      display: flex;
+      align-items: center;
+      color: rgba(255,255,255,0.74);
+      font-size: 11px;
+      line-height: 1.4;
     }
     #leverPanel input,
     #leverPanel select {
@@ -941,6 +960,7 @@ HTML = r"""<!doctype html>
       .row, .triple, .lever-matrix { grid-template-columns: 1fr; }
       .baseline-control-row { flex-direction: column; }
       .baseline-control-row .file-input-row { flex-basis: auto; }
+      .lever-preset-control { grid-template-columns: 1fr; }
       .result-summary-cards, .summary, .iat-summary-cards, .iat-only-summary, .crt-key-cards, .crt-metric-cards { grid-template-columns: 1fr; }
     }
   </style>
@@ -1137,6 +1157,13 @@ HTML = r"""<!doctype html>
 
       <details class="advanced-section" id="advancedLevers">
         <summary aria-controls="leverPanel">Advanced CRT assumptions · CRT levers <span class="subvalue">Financing, learning, standardization, proficiency, and design assumptions</span></summary>
+      <div class="lever-preset-control">
+        <div>
+          <label for="leverPreset">Lever Preset</label>
+          <select id="leverPreset">{{CRT_PRESET_OPTIONS}}</select>
+        </div>
+        <div class="lever-preset-status" id="leverPresetStatus" role="status" aria-live="polite"></div>
+      </div>
       <fieldset id="leverPanel">
         <legend>CRT Levers</legend>
         <div class="triple">
@@ -1205,14 +1232,111 @@ HTML = r"""<!doctype html>
     const ATB_INTERNAL_ELECTRIC_OUTPUT_MWE = 0.0001;
     const iatFactorDefaults = {{IAT_FACTOR_DEFAULTS}};
     const nrelAtbCases = {{NREL_ATB_CASES}};
+    const crtLeverPresets = {{CRT_LEVER_PRESETS}};
     const iatFactorIds = {import_tariff: "iatTariffFactor", equipment: "iatEquipmentFactor", material: "iatMaterialFactor", labor: "iatLaborFactor", labor_o_and_m: "iatLaborOandMFactor", land: "iatLandFactor", catchall: "iatCatchallFactor"};
     const iatFactorOverrides = {};
     const reactorConfigs = {{REACTOR_CONFIGS}};
     let loadedIatCountry = null;
+    let _activeLeverPreset = "default";
+    let _leverPresetOrigin = "default";
+    let _leverPresetModified = false;
+    let _leverPresetSource = "initial";
+    let _applyingLeverPreset = false;
+    let _defaultLeverValues = null;
+    let _lastAutomaticLeverPresetContext = null;
+    const leverPresetControlIds = {
+      num_orders: "numOrders", num_NOAK: "numNoak", itc_percent: "itcPercent", n_itc: "nItc",
+      interest_percent: "interest", design_completion_percent: "designCompletion",
+      design_maturity: "designMaturity", proc_exp: "procExp", N_proc: "nProc",
+      ce_exp: "ceExp", N_cons: "nCons", ae_exp: "aeExp", N_AE: "nAe",
+      standardization_percent: "standardization", modularity_code: "modularity",
+      bop_grade_code: "bopGrade", rb_grade_code: "rbGrade"
+    };
 
     function numberValue(id) {
       const value = $(id).value.trim().replace(/,/g, "");
       return value === "" ? null : Number(value);
+    }
+
+    function readLeverControlValues() {
+      const values = {};
+      Object.entries(leverPresetControlIds).forEach(([key, id]) => { values[key] = numberValue(id); });
+      return values;
+    }
+
+    function setLeverControlValues(values) {
+      Object.entries(values || {}).forEach(([key, value]) => {
+        const id = leverPresetControlIds[key];
+        if (id && value !== undefined && value !== null) $(id).value = String(value);
+      });
+    }
+
+    function activeLeverPresetId() {
+      return _leverPresetModified ? _leverPresetOrigin : _activeLeverPreset;
+    }
+
+    function updateLeverPresetStatus() {
+      const preset = crtLeverPresets[activeLeverPresetId()] || crtLeverPresets.custom;
+      if (_leverPresetModified) {
+        $("leverPresetStatus").textContent = `Custom (from ${preset.name}) · ${preset.source_reference}`;
+        return;
+      }
+      const technologyNote = preset.reactor_type && $("crtReactorType").value !== preset.reactor_type
+        ? " · Illustrative AP1000-based assumptions"
+        : "";
+      $("leverPresetStatus").textContent = `${preset.description} · ${preset.source_reference}${technologyNote}`;
+    }
+
+    function applyLeverPreset(presetId, source = "manual") {
+      const preset = crtLeverPresets[presetId];
+      if (!preset) return;
+      _applyingLeverPreset = true;
+      _activeLeverPreset = presetId;
+      _leverPresetOrigin = presetId;
+      _leverPresetModified = false;
+      _leverPresetSource = source;
+      if (presetId === "default") {
+        setLeverControlValues(_defaultLeverValues || {});
+        updateCrtDefaults(true);
+        _defaultLeverValues = readLeverControlValues();
+      } else if (presetId !== "custom") {
+        Object.entries(preset.scalar_levers || {}).forEach(([key, value]) => {
+          setLeverControlValues({[key]: value});
+        });
+      }
+      $("leverPreset").value = presetId;
+      _applyingLeverPreset = false;
+      syncLeverOrderBounds();
+      updateLeverPresetStatus();
+      updateRunSummary();
+    }
+
+    function markLeverPresetModified() {
+      if (_applyingLeverPreset || _activeLeverPreset === "custom") return;
+      _leverPresetOrigin = activeLeverPresetId();
+      _leverPresetModified = true;
+      _leverPresetSource = "manual";
+      $("leverPreset").value = "custom";
+      updateLeverPresetStatus();
+    }
+
+    function automaticLeverPresetContext() {
+      const workflow = $("workflow").value;
+      if (workflow !== "iat_crt") return "";
+      if (selectedBaselineModel() !== "AP1000") return "";
+      if ($("countrySingle").value !== "China") return "";
+      return `${workflow}|AP1000|China`;
+    }
+
+    function syncAutomaticLeverPreset() {
+      const context = automaticLeverPresetContext();
+      if (context === _lastAutomaticLeverPresetContext) return;
+      _lastAutomaticLeverPresetContext = context;
+      if (context) {
+        applyLeverPreset("china_benchmark", "automatic");
+      } else {
+        if (!context && _leverPresetSource === "automatic") applyLeverPreset("default", "automatic");
+      }
     }
 
     function landCostToBackend(value) {
@@ -1388,15 +1512,18 @@ HTML = r"""<!doctype html>
       _lastCrtReactorType = rt;
       if (rt === "AP1000") {
         $("startup").value = "25";
-        $("bopGrade").value = "0";
-        $("modularity").value = "0";
       } else {
         $("startup").value = "16";
-        $("bopGrade").value = "1";
-        $("modularity").value = "1";
+      }
+      if (_activeLeverPreset === "default" || _activeLeverPreset === "custom") {
+        $("bopGrade").value = rt === "AP1000" ? "0" : "1";
+        $("modularity").value = rt === "AP1000" ? "0" : "1";
       }
       $("constructionDuration").value = String(reactorConfigs[rt].construction_duration_months);
       $("total20sLaborHours").value = formatMillionLaborHours(reactorConfigs[rt].labor_hours_20s);
+      if (!_applyingLeverPreset && _activeLeverPreset === "default" && !_leverPresetModified) {
+        _defaultLeverValues = readLeverControlValues();
+      }
     }
 
     function syncCrtOptionsToIat() { syncBaselineSelection(); }
@@ -1467,7 +1594,9 @@ HTML = r"""<!doctype html>
           standardization_percent: numberValue("standardization"),
           modularity_code: Number($("modularity").value),
           bop_grade_code: Number($("bopGrade").value),
-          rb_grade_code: Number($("rbGrade").value)
+          rb_grade_code: Number($("rbGrade").value),
+          preset_id: activeLeverPresetId(),
+          preset_modified: _leverPresetModified
         }
       };
     }
@@ -1505,15 +1634,20 @@ HTML = r"""<!doctype html>
       }
       updateScenarioInputs();
       updateCrtDefaults();
+      syncAutomaticLeverPreset();
+      syncLeverOrderBounds();
+      updateRunSummary();
+      updateOutputName();
+      updateEmptyState();
+      if (!$('runBtn').disabled) setWorkflowStep(workflow === "iat_only" ? 2 : 1);
+    }
+
+    function syncLeverOrderBounds() {
       const maxOrders = Math.max(0, Number($("numOrders").value || 0));
       ["nProc", "nCons", "nAe", "nItc", "numNoak"].forEach(id => {
         $(id).max = maxOrders;
         if (Number($(id).value) > maxOrders) $(id).value = maxOrders;
       });
-      updateRunSummary();
-      updateOutputName();
-      updateEmptyState();
-      if (!$('runBtn').disabled) setWorkflowStep(workflow === "iat_only" ? 2 : 1);
     }
 
     const preflightFieldIds = [
@@ -2705,7 +2839,7 @@ HTML = r"""<!doctype html>
       updateIatAssumptionCountryOptions();
       loadIatFactorDefaults();
     });
-    $("countrySingle").addEventListener("change", () => { updateIatAssumptionCountryOptions(); loadIatFactorDefaults(); updateOutputName(); });
+    $("countrySingle").addEventListener("change", () => { updateIatAssumptionCountryOptions(); loadIatFactorDefaults(); updateOutputName(); syncAutomaticLeverPreset(); });
     $("iatReactorType").addEventListener("change", () => {
       setStandaloneOccDefaults();
       syncCrtOptionsToIat();
@@ -2715,6 +2849,7 @@ HTML = r"""<!doctype html>
         if (!_csvFileContent) updateDefaultCsvPath();
         updateElectricOutputDefault();
       }
+      syncAutomaticLeverPreset();
     });
     $("iatBaseline").addEventListener("change", () => {
       if ($("iatBaseline").value === "custom") {
@@ -2722,6 +2857,7 @@ HTML = r"""<!doctype html>
         $("iatCsvName").value = "";
       }
       updatePanels();
+      syncAutomaticLeverPreset();
     });
     $("scenarioCount").addEventListener("input", updatePanels);
     $("numOrders").addEventListener("input", updatePanels);
@@ -2763,11 +2899,20 @@ HTML = r"""<!doctype html>
       reader.readAsText(file);
       updateOutputName();
     });
-    $("crtReactorType").addEventListener("change", () => { updateCrtDefaults(true); updateOutputName(); });
+    $("crtReactorType").addEventListener("change", () => { updateCrtDefaults(true); updateOutputName(); syncAutomaticLeverPreset(); });
     $("crtReactorType").addEventListener("change", () => { syncCrtOptionsToIat(); updateElectricOutputDefault(); updateOutputName(); });
     $("runBtn").addEventListener("click", runWorkflow);
     $("resetBtn").addEventListener("click", () => location.reload());
+    $("leverPreset").addEventListener("change", () => {
+      if ($("leverPreset").value === "custom") applyLeverPreset("custom");
+      else applyLeverPreset($("leverPreset").value);
+    });
+    Object.values(leverPresetControlIds).forEach(id => {
+      $(id).addEventListener("input", markLeverPresetModified);
+      $(id).addEventListener("change", markLeverPresetModified);
+    });
     enhanceLabels();
+    _defaultLeverValues = readLeverControlValues();
     setStandaloneOccDefaults();
     updatePanels();
     syncCrtOptionsToIat();
@@ -2782,6 +2927,7 @@ HTML = r"""<!doctype html>
       _outputNameCustomized = $("outputName").value.trim() !== _lastGeneratedOutputName;
     });
     updateRunSummary();
+    updateLeverPresetStatus();
   </script>
 </body>
 </html>
@@ -2795,6 +2941,13 @@ def render_gui_html() -> str:
     html = html.replace("{{LABOR_HOURS_PER_MILLION}}", str(LABOR_HOURS_PER_MILLION))
     html = html.replace("{{IAT_FACTOR_DEFAULTS}}", json.dumps(DEFAULT_IAT_FACTORS))
     html = html.replace("{{NREL_ATB_CASES}}", json.dumps(NREL_ATB_CASES))
+    metadata = public_preset_metadata()
+    options = "".join(
+        f'<option value="{preset_id}">{preset["name"]}</option>'
+        for preset_id, preset in metadata.items()
+    )
+    html = html.replace("{{CRT_PRESET_OPTIONS}}", options)
+    html = html.replace("{{CRT_LEVER_PRESETS}}", json.dumps(metadata))
     return html.replace("{{REACTOR_CONFIGS}}", json.dumps(REACTOR_CONFIGS))
 
 
@@ -3134,7 +3287,7 @@ def _crt_config(payload: dict, baseline_csv: Path | None = None) -> dict:
 
 def _levers(payload: dict) -> dict:
     levers = payload["levers"]
-    return {
+    normalized = {
         "num_orders": _int(levers["num_orders"], 1),
         "num_NOAK": _int(levers["num_NOAK"], levers["num_orders"]),
         "itc_percent": _num(levers["itc_percent"], 0.0),
@@ -3153,6 +3306,9 @@ def _levers(payload: dict) -> dict:
         "bop_grade_code": _int(levers["bop_grade_code"], 0),
         "rb_grade_code": _int(levers["rb_grade_code"], 0),
     }
+    if levers.get("preset_id") is not None:
+        normalized["preset_id"] = str(levers["preset_id"])
+    return normalized
 
 
 def _summarize_iat_result(result: dict, power_kwe: float) -> dict:
