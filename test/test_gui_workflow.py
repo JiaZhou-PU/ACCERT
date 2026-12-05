@@ -798,10 +798,10 @@ def test_combined_us_baseline_chart_row_keeps_absolute_original_occ(monkeypatch,
 def test_advanced_crt_inputs_have_limits_and_preflight_validation():
     assert 'id="numOrders" type="number" min="2" step="1"' in crt_iat_gui.HTML
     assert 'id="itcPercent" type="number" min="0" max="100" step="1"' in crt_iat_gui.HTML
-    assert 'id="numNoak" type="number" min="0" step="1"' in crt_iat_gui.HTML
+    assert 'id="numNoak" type="number" min="1" step="1"' in crt_iat_gui.HTML
     assert 'id="nItc" type="number" min="0" step="1"' in crt_iat_gui.HTML
     assert 'function validateAdvancedInputs()' in crt_iat_gui.HTML
-    assert 'NOAK unit must be between 0 and firm orders.' in crt_iat_gui.HTML
+    assert 'NOAK unit must be between 1 and firm orders.' in crt_iat_gui.HTML
     assert 'ITC units cannot exceed firm orders.' in crt_iat_gui.HTML
 
 
@@ -886,8 +886,26 @@ def test_china_preset_auto_initializes_only_for_connected_ap1000_context():
     assert '$("countrySingle").value !== "China"' in rendered
     assert 'applyLeverPreset("china_benchmark", "automatic")' in rendered
     assert 'if (context === _lastAutomaticLeverPresetContext) return;' in rendered
-    assert 'if (!context && _leverPresetSource === "automatic") applyLeverPreset("default", "automatic")' in rendered
     assert 'syncAutomaticLeverPreset();' in rendered
+
+
+def test_modified_automatic_china_preset_clears_hidden_profile_outside_context():
+    rendered = crt_iat_gui.render_gui_html()
+
+    assert 'let _leverPresetAutomaticOrigin = false;' in rendered
+    assert '_leverPresetAutomaticOrigin = source === "automatic" && presetId === "china_benchmark";' in rendered
+    assert 'if (_leverPresetAutomaticOrigin && _leverPresetModified) applyLeverPreset("custom")' in rendered
+    assert 'else if (_leverPresetAutomaticOrigin) applyLeverPreset("default", "automatic")' in rendered
+
+
+def test_crt_positive_only_count_controls_and_preflight_match_the_model():
+    rendered = crt_iat_gui.render_gui_html()
+
+    for field_id in ("numNoak", "nProc", "nCons", "nAe"):
+        field_markup = rendered.split(f'id="{field_id}"', 1)[1].split(">", 1)[0]
+        assert 'min="1"' in field_markup
+    assert "NOAK unit must be between 1 and firm orders." in rendered
+    assert "must be an integer from 1 to firm orders." in rendered
 
 
 def test_gui_backend_forwards_trusted_preset_identity_to_crt():

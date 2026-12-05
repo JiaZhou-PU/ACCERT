@@ -1172,7 +1172,7 @@ HTML = r"""<!doctype html>
           <div><label for="designCompletion">Design compl. %</label><input id="designCompletion" type="number" value="70"></div>
         </div>
         <div class="triple">
-          <div><label for="numNoak">NOAK unit</label><input id="numNoak" type="number" min="0" step="1" value="8"></div>
+          <div><label for="numNoak">NOAK unit</label><input id="numNoak" type="number" min="1" step="1" value="8"></div>
           <div><label for="nItc">ITC units</label><input id="nItc" type="number" min="0" step="1" value="0"></div>
           <div><label for="designMaturity">Design maturity</label><input id="designMaturity" type="number" min="0" max="2" step="0.1" value="1"></div>
         </div>
@@ -1182,15 +1182,15 @@ HTML = r"""<!doctype html>
         </div>
         <div class="lever-matrix">
           <div class="lever-stack">
-            <div><label for="nProc">N supply chain</label><input id="nProc" type="number" min="0" max="10" step="1" value="3"></div>
+            <div><label for="nProc">N supply chain</label><input id="nProc" type="number" min="1" max="10" step="1" value="3"></div>
             <div><label for="procExp">Supply chain prof.</label><input id="procExp" type="number" min="0" max="2" step="0.1" value="0.5"></div>
           </div>
           <div class="lever-stack">
-            <div><label for="nAe">N A/E</label><input id="nAe" type="number" min="0" max="10" step="1" value="4"></div>
+            <div><label for="nAe">N A/E</label><input id="nAe" type="number" min="1" max="10" step="1" value="4"></div>
             <div><label for="aeExp">A/E prof.</label><input id="aeExp" type="number" min="0" max="2" step="0.1" value="0.5"></div>
           </div>
           <div class="lever-stack">
-            <div><label for="nCons">N construction</label><input id="nCons" type="number" min="0" max="10" step="1" value="5"></div>
+            <div><label for="nCons">N construction</label><input id="nCons" type="number" min="1" max="10" step="1" value="5"></div>
             <div><label for="ceExp">Construction prof.</label><input id="ceExp" type="number" min="0" max="2" step="0.1" value="0.5"></div>
           </div>
         </div>
@@ -1240,7 +1240,7 @@ HTML = r"""<!doctype html>
     let _activeLeverPreset = "default";
     let _leverPresetOrigin = "default";
     let _leverPresetModified = false;
-    let _leverPresetSource = "initial";
+    let _leverPresetAutomaticOrigin = false;
     let _applyingLeverPreset = false;
     let _defaultLeverValues = null;
     let _lastAutomaticLeverPresetContext = null;
@@ -1294,7 +1294,7 @@ HTML = r"""<!doctype html>
       _activeLeverPreset = presetId;
       _leverPresetOrigin = presetId;
       _leverPresetModified = false;
-      _leverPresetSource = source;
+      _leverPresetAutomaticOrigin = source === "automatic" && presetId === "china_benchmark";
       if (presetId === "default") {
         setLeverControlValues(_defaultLeverValues || {});
         updateCrtDefaults(true);
@@ -1315,7 +1315,6 @@ HTML = r"""<!doctype html>
       if (_applyingLeverPreset || _activeLeverPreset === "custom") return;
       _leverPresetOrigin = activeLeverPresetId();
       _leverPresetModified = true;
-      _leverPresetSource = "manual";
       $("leverPreset").value = "custom";
       updateLeverPresetStatus();
     }
@@ -1335,7 +1334,8 @@ HTML = r"""<!doctype html>
       if (context) {
         applyLeverPreset("china_benchmark", "automatic");
       } else {
-        if (!context && _leverPresetSource === "automatic") applyLeverPreset("default", "automatic");
+        if (_leverPresetAutomaticOrigin && _leverPresetModified) applyLeverPreset("custom");
+        else if (_leverPresetAutomaticOrigin) applyLeverPreset("default", "automatic");
       }
     }
 
@@ -1712,7 +1712,7 @@ HTML = r"""<!doctype html>
       const staggering = numberValue("staggering");
       if (staggering === null || staggering < 0 || staggering > 1) addPreflightError("staggering", "Staggering ratio must be between 0 and 1.", errors);
       if (!Number.isInteger(orders) || orders < 2) addPreflightError("numOrders", "Firm orders must be an integer of at least 2.", errors);
-      if (!Number.isInteger(noak) || noak < 0 || noak > (orders ?? 0)) addPreflightError("numNoak", "NOAK unit must be between 0 and firm orders.", errors);
+      if (!Number.isInteger(noak) || noak < 1 || noak > (orders ?? 0)) addPreflightError("numNoak", "NOAK unit must be between 1 and firm orders.", errors);
       if (!Number.isInteger(itcUnits) || itcUnits < 0 || itcUnits > (orders ?? 0)) addPreflightError("nItc", "ITC units cannot exceed firm orders.", errors);
       if (itcPercent === null || !Number.isFinite(itcPercent) || itcPercent < 0 || itcPercent > 100) addPreflightError("itcPercent", "ITC must be between 0 and 100%.", errors);
       [["designCompletion", 0, 100, "Design completion must be between 0 and 100%."], ["standardization", 0, 100, "Standardization must be between 0 and 100%"], ["interest", 0, 100, "Interest must be between 0 and 100%."], ["designMaturity", 0, 2, "Design maturity must be between 0 and 2."]].forEach(([id, min, max, message]) => {
@@ -1721,7 +1721,7 @@ HTML = r"""<!doctype html>
       });
       ["nProc", "nCons", "nAe"].forEach(id => {
         const value = numberValue(id);
-        if (!Number.isInteger(value) || value < 0 || value > (orders ?? 0)) addPreflightError(id, `${$(id).previousElementSibling?.textContent || id} must be an integer from 0 to firm orders.`, errors);
+        if (!Number.isInteger(value) || value < 1 || value > (orders ?? 0)) addPreflightError(id, `${$(id).previousElementSibling?.textContent || id} must be an integer from 1 to firm orders.`, errors);
       });
       [["procExp", "Supply-chain proficiency must be between 0 and 2."], ["ceExp", "Construction proficiency must be between 0 and 2."], ["aeExp", "A/E proficiency must be between 0 and 2."]].forEach(([id, message]) => {
         const value = numberValue(id);

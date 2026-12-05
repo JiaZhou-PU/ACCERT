@@ -336,6 +336,25 @@ def test_streamlit_payload_validates_result_affecting_numeric_ranges(mutate, mes
         sanitize_streamlit_payload(payload)
 
 
+@pytest.mark.parametrize(
+    ("field", "label"),
+    [
+        ("num_NOAK", "NOAK unit"),
+        ("N_proc", "N supply chain"),
+        ("N_cons", "N construction"),
+        ("N_AE", "N A/E"),
+    ],
+)
+def test_streamlit_payload_rejects_zero_for_positive_only_crt_counts(field, label):
+    from streamlit_app import sanitize_streamlit_payload
+
+    payload = _browser_payload()
+    payload["levers"][field] = 0
+
+    with pytest.raises(ValueError, match=rf"{label} must be between 1 and"):
+        sanitize_streamlit_payload(payload)
+
+
 def test_streamlit_sessions_receive_distinct_output_directories(tmp_path):
     from streamlit_app import session_output_dir
 

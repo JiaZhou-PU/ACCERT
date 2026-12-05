@@ -303,9 +303,10 @@ def sanitize_streamlit_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     crt["staggering_ratio"] = _bounded_number(crt.get("staggering_ratio"), "Staggering ratio", 0, 1)
 
     orders = _bounded_integer(levers.get("num_orders"), "Firm orders", 2, MAX_FIRM_ORDERS)
-    for key, label in (("num_NOAK", "NOAK unit"), ("n_itc", "ITC units"), ("N_proc", "N supply chain"),
+    levers["n_itc"] = _bounded_integer(levers.get("n_itc"), "ITC units", 0, orders)
+    for key, label in (("num_NOAK", "NOAK unit"), ("N_proc", "N supply chain"),
                        ("N_cons", "N construction"), ("N_AE", "N A/E")):
-        levers[key] = _bounded_integer(levers.get(key), label, 0, orders)
+        levers[key] = _bounded_integer(levers.get(key), label, 1, orders)
     levers["num_orders"] = orders
     for key, label in (
         ("itc_percent", "ITC percent"),
