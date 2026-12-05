@@ -51,6 +51,14 @@ paths. ACCERT uses Streamlit session state for request identity and completed
 results; it does not copy scientific formulas or maintain a second set of GUI
 controls in Streamlit.
 
+The public hosting boundary accepts only the fields produced by the shared GUI.
+Packaged baseline paths are derived on the server, uploaded CSVs are limited to
+5 MB and 10,000 rows, and CRT runs are limited to 100 firm orders. Generated
+files are isolated by Streamlit session before being converted to downloads;
+server filesystem paths are not returned to the browser. The server uses a
+private temporary artifact root and removes expired or oldest inactive sessions
+when age, session-count, or disk-use limits are reached.
+
 Streamlit Community Cloud
 -------------------------
 

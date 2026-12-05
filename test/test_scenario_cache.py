@@ -1,6 +1,7 @@
 import json
 import threading
 import time
+from pathlib import Path
 
 from tutorial.gui.scenario_cache import ScenarioCache
 
@@ -87,3 +88,43 @@ def test_result_affecting_inputs_and_versions_invalidate_key(tmp_path):
     assert cache.key_for({**base, "num_orders": 20}, model_version="model-a") != first
     assert cache.key_for({**base, "year_dollar": 2024}, model_version="model-a") != first
     assert cache.key_for(base, model_version="model-b") != first
+
+
+def test_prune_tolerates_cache_file_disappearing_during_stat(monkeypatch, tmp_path):
+    cache = ScenarioCache(tmp_path / "cache", max_entries=1)
+    cache.root.mkdir()
+    first = cache.root / "first.json"
+    second = cache.root / "second.json"
+    first.write_text("{}", encoding="utf-8")
+    second.write_text("{}", encoding="utf-8")
+    original_glob = Path.glob
+
+    def disappearing_glob(path, pattern):
+        candidates = list(original_glob(path, pattern))
+        if path == cache.root and candidates:
+            candidates[0].unlink(missing_ok=True)
+        return candidates
+
+    monkeypatch.setattr(Path, "glob", disappearing_glob)
+
+    cache._prune()
+
+
+def test_cache_bounds_memory_entries_with_disk_entries(tmp_path):
+    cache = ScenarioCache(tmp_path / "cache", max_entries=2)
+
+    for index in range(4):
+        cache.put(str(index), {"value": index})
+
+    assert len(list(cache.root.glob("*.json"))) == 2
+    assert len(cache._memory) == 2
+
+
+def test_cache_releases_key_locks_after_each_request(tmp_path):
+    cache = ScenarioCache(tmp_path / "cache", max_entries=2)
+
+    for index in range(10):
+        with cache.key_lock(str(index)):
+            pass
+
+    assert cache._key_locks == {}

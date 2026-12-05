@@ -60,6 +60,7 @@ class ScenarioCache:
         self._memory: dict[str, dict[str, Any]] = {}
         self._lock = threading.RLock()
         self._key_locks: dict[str, threading.Lock] = {}
+        self._key_lock_users: dict[str, int] = {}
         self._hits = 0
         self._misses = 0
 
@@ -138,16 +139,37 @@ class ScenarioCache:
         """Serialize identical in-flight scenarios within this process."""
         with self._lock:
             lock = self._key_locks.setdefault(key, threading.Lock())
-        with lock:
-            yield
+            self._key_lock_users[key] = self._key_lock_users.get(key, 0) + 1
+        try:
+            with lock:
+                yield
+        finally:
+            with self._lock:
+                remaining = self._key_lock_users[key] - 1
+                if remaining:
+                    self._key_lock_users[key] = remaining
+                else:
+                    self._key_lock_users.pop(key, None)
+                    if self._key_locks.get(key) is lock:
+                        self._key_locks.pop(key, None)
 
     def _prune(self) -> None:
-        paths = sorted(self.root.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True)
-        for path in paths[self.max_entries :]:
+        entries = []
+        for path in self.root.glob("*.json"):
+            try:
+                entries.append((path.stat().st_mtime, path))
+            except FileNotFoundError:
+                continue
+        entries.sort(reverse=True)
+        for _modified, path in entries[self.max_entries :]:
             try:
                 path.unlink()
             except OSError:
                 pass
+        retained_keys = {path.stem for _modified, path in entries[: self.max_entries]}
+        self._memory = {
+            key: value for key, value in self._memory.items() if key in retained_keys
+        }
 
     def stats(self) -> dict[str, int]:
         with self._lock:

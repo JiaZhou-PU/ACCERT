@@ -23,6 +23,7 @@ import tempfile
 import threading
 import traceback
 import webbrowser
+from contextvars import ContextVar
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
@@ -64,6 +65,7 @@ PORT = 8765
 APP_VERSION = os.environ.get("ACCERT_GUI_VERSION", "local")
 RUNTIME_DIR = Path(tempfile.gettempdir()) / "accert-gui"
 OUTPUT_DIR = REPO_ROOT / "tutorial" / "gui_outputs"
+_OUTPUT_DIR_CONTEXT: ContextVar[Path | None] = ContextVar("accert_gui_output_dir", default=None)
 CACHE_DIR = Path(os.environ.get("ACCERT_GUI_CACHE_DIR", str(RUNTIME_DIR / "cache")))
 SCENARIO_CACHE = ScenarioCache(CACHE_DIR)
 DEFAULT_IAT_YEAR_DOLLAR = TARGET_DOLLAR_YEAR
@@ -85,6 +87,11 @@ BASE_GROUP_TITLES = {
     "50": "Capitalized Supplementary Costs",
     "60": "Capitalized Financial Costs",
 }
+
+
+def _active_output_dir() -> Path:
+    """Return the request-scoped output directory or the local GUI default."""
+    return _OUTPUT_DIR_CONTEXT.get() or OUTPUT_DIR
 
 
 def land_cost_from_gui(value: float | int | None) -> float | None:
@@ -1807,8 +1814,11 @@ HTML = r"""<!doctype html>
 
     function table(rows, columns) {
       if (!rows || !rows.length) return "";
-      return `<table><thead><tr>${columns.map(c => `<th>${c.label}</th>`).join("")}</tr></thead><tbody>
-        ${rows.map(row => `<tr>${columns.map(c => `<td>${c.format ? c.format(row[c.key]) : (row[c.key] ?? "")}</td>`).join("")}</tr>`).join("")}
+      return `<table><thead><tr>${columns.map(c => `<th>${esc(c.label)}</th>`).join("")}</tr></thead><tbody>
+        ${rows.map(row => `<tr>${columns.map(c => {
+          const raw = c.format ? c.format(row[c.key]) : esc(row[c.key] ?? "");
+          return `<td>${raw}</td>`;
+        }).join("")}</tr>`).join("")}
       </tbody></table>`;
     }
 
@@ -1821,14 +1831,17 @@ HTML = r"""<!doctype html>
         <option value="million"${coaUnit === "million" ? " selected" : ""}>Million USD</option>
         <option value="perkw"${coaUnit === "perkw" ? " selected" : ""}>$/kWe</option>
       </select></div>` : "";
-      return `${toolbar}<table class="coa-table"><thead><tr>${columns.map(c => `<th>${c.label}</th>`).join("")}</tr></thead><tbody>
+      return `${toolbar}<table class="coa-table"><thead><tr>${columns.map(c => `<th>${esc(c.label)}</th>`).join("")}</tr></thead><tbody>
         ${ordered.map(row => {
           const coa = String(row.COA || "");
           const isParent = coa.length === 2 && coa.endsWith("0");
           const parent = `${coa[0]}0`;
-          const cls = isParent ? "coa-parent" : `coa-child hidden-row child-of-${parent}`;
-          const attrs = isParent ? `data-group="${coa}"` : "";
-          return `<tr class="${cls}" ${attrs}>${columns.map(c => `<td>${c.format ? c.format(row[c.key], row, powerKwe) : (row[c.key] ?? "")}</td>`).join("")}</tr>`;
+          const cls = isParent ? "coa-parent" : "coa-child hidden-row";
+          const attrs = isParent ? `data-group="${esc(coa)}"` : `data-parent="${esc(parent)}"`;
+          return `<tr class="${cls}" ${attrs}>${columns.map(c => {
+            const raw = c.format ? c.format(row[c.key], row, powerKwe) : esc(row[c.key] ?? "");
+            return `<td>${raw}</td>`;
+          }).join("")}</tr>`;
         }).join("")}
       </tbody></table>`;
     }
@@ -1947,11 +1960,11 @@ HTML = r"""<!doctype html>
         if (rightRank < 0) return 1;
         return leftRank - rightRank;
       });
-      return `<div class="links">${entries.map(([name, info]) => `<a href="${info.url}" target="_blank">${name}</a>`).join("")}</div>`;
+      return `<div class="links">${entries.map(([name, info]) => `<a href="${esc(info.url)}" target="_blank" rel="noopener" download="${esc(info.download_name || "")}">${esc(name)}</a>`).join("")}</div>`;
     }
 
     function fileLink(label, info) {
-      return info ? `<div class="links"><a href="${info.url}" target="_blank">${esc(label)}</a></div>` : "";
+      return info ? `<div class="links"><a href="${esc(info.url)}" target="_blank" rel="noopener" download="${esc(info.download_name || "")}">${esc(label)}</a></div>` : "";
     }
 
     function tabSafe(value) {
@@ -2265,7 +2278,9 @@ HTML = r"""<!doctype html>
         row.addEventListener("click", () => {
           const group = row.dataset.group;
           row.classList.toggle("expanded");
-          document.querySelectorAll(`.child-of-${group}`).forEach(child => child.classList.toggle("hidden-row"));
+          document.querySelectorAll(".coa-child").forEach(child => {
+            if (child.dataset.parent === group) child.classList.toggle("hidden-row");
+          });
         });
       });
     }
@@ -2580,7 +2595,8 @@ HTML = r"""<!doctype html>
         const dashUrl = crt.dashboard_url.startsWith("data:")
           ? crt.dashboard_url
           : `${crt.dashboard_url}?t=${Date.now()}`;
-        html += `<div class="download-bar"><span>Dashboard image${crt.show_levers ? " with lever table" : " without lever table"}</span><a href="${dashUrl}" target="_blank">Download PNG</a></div><img class="dashboard" src="${dashUrl}" alt="CRT dashboard">`;
+        const dashName = data.files?.["CRT dashboard"]?.download_name || "accert_crt_dashboard.png";
+        html += `<div class="download-bar"><span>Dashboard image${crt.show_levers ? " with lever table" : " without lever table"}</span><a href="${esc(dashUrl)}" target="_blank" rel="noopener" download="${esc(dashName)}">Download PNG</a></div><img class="dashboard" src="${esc(dashUrl)}" alt="CRT dashboard">`;
       }
       html += `</div><div id="tab-results" class="tab-panel">${fileLink("Download CRT results CSV", data.files && data.files["CRT results CSV"])}${table(crt.plants, crtResultsColumns())}</div></section>`;
       return html;
@@ -2810,7 +2826,7 @@ def _resolve_path(value: str | None) -> Path | None:
 
 def _write_uploaded_csv(prefix: str, filename: str | None, content: str) -> Path:
     csv_name = re.sub(r"[^A-Za-z0-9_.-]+", "_", filename or "upload.csv")
-    tmp_path = OUTPUT_DIR / f"{prefix}{csv_name}"
+    tmp_path = _active_output_dir() / f"{prefix}{csv_name}"
     tmp_path.write_text(content)
     return tmp_path
 
@@ -2836,7 +2852,7 @@ def _prepare_iat_input_csv(payload: dict) -> Path:
 
     if _is_accert_account_output(input_csv):
         name = _safe_name(payload.get("output_name", "accert_gui_run"))
-        converted_csv = OUTPUT_DIR / f"{name}_accert_baseline_for_iat_crt.csv"
+        converted_csv = _active_output_dir() / f"{name}_accert_baseline_for_iat_crt.csv"
         crt = payload.get("crt", {})
         accert_output_to_crt_baseline(
             input_csv,
@@ -2871,7 +2887,7 @@ def _prepare_crt_baseline_csv(payload: dict) -> Path | None:
 
     if _is_accert_account_output(input_csv):
         name = _safe_name(payload.get("output_name", "accert_gui_run"))
-        converted_csv = OUTPUT_DIR / f"{name}_accert_baseline_for_crt.csv"
+        converted_csv = _active_output_dir() / f"{name}_accert_baseline_for_crt.csv"
         accert_output_to_crt_baseline(
             input_csv,
             converted_csv,
@@ -3363,7 +3379,8 @@ def _write_crt_results_csv(result: dict, path: Path) -> pd.DataFrame:
 
 
 def _run_workflow_uncached(payload: dict) -> dict:
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    output_dir = _active_output_dir()
+    output_dir.mkdir(parents=True, exist_ok=True)
     name = _safe_name(payload.get("output_name", "accert_gui_run"))
     workflow = payload["workflow"]
     baseline_case = payload.get("iat", {}).get("baseline_case")
@@ -3417,7 +3434,7 @@ def _run_workflow_uncached(payload: dict) -> dict:
         comparison_chart: list[dict] = []
         for country in countries:
             country_slug = re.sub(r"[^A-Za-z0-9]+", "_", country.lower())
-            iat_csv = OUTPUT_DIR / f"{name}_iat_{country_slug}_adjusted.csv"
+            iat_csv = output_dir / f"{name}_iat_{country_slug}_adjusted.csv"
             config = _iat_config(payload, iat_csv, country=country)
             if iat["input_mode"] == "occ":
                 result = run_occ_scenarios(config)
@@ -3453,8 +3470,8 @@ def _run_workflow_uncached(payload: dict) -> dict:
         return response
 
     if workflow == "crt_only":
-        dashboard = OUTPUT_DIR / f"{name}_crt_dashboard.png"
-        results_csv = OUTPUT_DIR / f"{name}_crt_results.csv"
+        dashboard = output_dir / f"{name}_crt_dashboard.png"
+        results_csv = output_dir / f"{name}_crt_results.csv"
         config = _crt_config(payload)
         if payload["crt"].get("_prepared_from_accert_csv"):
             files["Converted ACCERT baseline"] = _file_info(Path(payload["crt"]["_prepared_baseline_csv"]))
@@ -3480,9 +3497,9 @@ def _run_workflow_uncached(payload: dict) -> dict:
         return response
 
     if workflow == "iat_crt":
-        iat_csv = OUTPUT_DIR / f"{name}_iat_adjusted_for_crt.csv"
-        dashboard = OUTPUT_DIR / f"{name}_crt_dashboard.png"
-        results_csv = OUTPUT_DIR / f"{name}_crt_results.csv"
+        iat_csv = output_dir / f"{name}_iat_adjusted_for_crt.csv"
+        dashboard = output_dir / f"{name}_crt_dashboard.png"
+        results_csv = output_dir / f"{name}_crt_results.csv"
         iat_payload = json.loads(json.dumps(payload))
         iat_payload["iat"]["input_mode"] = "csv"
         iat_result = run_adjustment(_iat_config(iat_payload, iat_csv))
@@ -3553,23 +3570,28 @@ def _cached_workflow_key(payload: dict) -> str:
         payload,
         model_version=os.environ.get("ACCERT_MODEL_VERSION", "local"),
         dependencies=_cache_dependency_paths(),
-        context={"output_dir": str(OUTPUT_DIR.resolve())},
+        context={"output_dir": str(_active_output_dir().resolve())},
     )
 
 
-def run_workflow(payload: dict) -> dict:
+def run_workflow(payload: dict, *, output_dir: Path | str | None = None) -> dict:
     """Run a scenario once, reusing only a validated identical result."""
-    key = _cached_workflow_key(payload)
-    cached = SCENARIO_CACHE.get(key)
-    if cached is not None:
-        return cached
-    with SCENARIO_CACHE.key_lock(key):
+    token = _OUTPUT_DIR_CONTEXT.set(Path(output_dir)) if output_dir is not None else None
+    try:
+        key = _cached_workflow_key(payload)
         cached = SCENARIO_CACHE.get(key)
         if cached is not None:
             return cached
-        result = _run_workflow_uncached(payload)
-        SCENARIO_CACHE.put(key, result)
-        return result
+        with SCENARIO_CACHE.key_lock(key):
+            cached = SCENARIO_CACHE.get(key)
+            if cached is not None:
+                return cached
+            result = _run_workflow_uncached(payload)
+            SCENARIO_CACHE.put(key, result)
+            return result
+    finally:
+        if token is not None:
+            _OUTPUT_DIR_CONTEXT.reset(token)
 
 
 class Handler(BaseHTTPRequestHandler):
