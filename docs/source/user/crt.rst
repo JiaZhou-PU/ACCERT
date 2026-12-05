@@ -148,6 +148,26 @@ inputs use ``0`` or ``1`` and are converted internally to model labels.
      - ``0`` for nuclear-grade BOP, ``1`` for non-nuclear-grade BOP.
    * - ``rb_grade_code``
      - ``0`` for nuclear-grade reactor building, ``1`` for non-nuclear-grade reactor building.
+   * - ``preset_id``
+     - Optional trusted study preset identifier. Use ``china_benchmark``,
+       ``us_fast_learning``, ``us_medium_transferability``, or
+       ``us_low_transferability`` together with the preset's scalar values to
+       apply its validated AP1000 unit-by-unit profile. Existing payloads that
+       omit this key keep the original scalar progression behavior.
+
+Preset definitions are available from ``crt.presets``. For example:
+
+.. code-block:: python
+
+   from crt.presets import get_preset
+
+   preset = get_preset("us_fast_learning")
+   levers = {**dict(preset.scalar_levers), "preset_id": preset.preset_id}
+   result = run_one_scenario(config, levers)
+
+The report reference values are comparison points, not hardcoded outputs.
+Agreement depends on the reactor baseline, country adjustment, dollar year,
+and model version used for a calculation.
 
 Using ACCERT Output as a Baseline
 ---------------------------------

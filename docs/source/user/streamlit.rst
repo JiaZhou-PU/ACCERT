@@ -33,6 +33,28 @@ calculation. Results include the same summary values, interactive charts,
 tables, tooltips, hatching, and CSV/PNG downloads as the local GUI. Repeating
 an identical submitted payload in the same session does not rerun the model.
 
+CRT lever presets
+-----------------
+
+The advanced CRT section includes a compact **Lever Preset** selector for the
+default inputs and four illustrative AP1000 study scenarios: China Benchmark,
+U.S. Fast Learning, U.S. Medium Transferability, and U.S. Low Transferability.
+The scenarios reproduce the unit-specific assumptions documented in the FY26
+EMANES-6 final report, *International Nuclear Construction Cost Comparison
+Using an Integrated ACCERT Framework* (July 15, 2026), Appendix B, Figures
+B-7-2 through B-7-5.
+
+In the connected IAT then CRT workflow, selecting AP1000 and China initializes
+the China Benchmark preset. Other countries retain the default CRT levers
+unless a user explicitly selects a study scenario. Editing a populated lever
+marks the selection **Custom (from ...)** and preserves the edited values
+across normal Streamlit reruns.
+
+These presets are illustrative study configurations, not forecasts. They are
+calibrated to the report's AP1000 cases and are not automatically applied to
+HTGR, SFR, SMR, or other reactor technologies. Selecting one manually for a
+different technology keeps it editable and labels it as AP1000-based.
+
 Shared implementation
 ---------------------
 
